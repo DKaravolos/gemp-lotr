@@ -175,7 +175,7 @@ public class SearchBotTest {
     public void searchBotFinishesAGameInEachHiddenInfoMode() throws Exception {
         for (HiddenInfo mode : HiddenInfo.values()) {
             LiveGame live = new LiveGame("war_block", BR_MOUTH, BR_SARUMAN, 7);
-            SearchBot bot = new SearchBot(BOT, live.record, library, executor, 2, 20, mode);
+            SearchBot bot = new SearchBot(BOT, live.record, library, executor, 2, 20, mode, 2);
             String winner = play(live, new RandomDecisionBot(HUMAN), bot, () -> {
             });
             assertNotNull(winner, mode + ": game did not finish");
@@ -208,7 +208,7 @@ public class SearchBotTest {
                 // swap decks each game so neither side always has the better deck
                 LiveGame live = g % 2 == 0 ? new LiveGame(m[0], m[1], m[2], 100 + g) : new LiveGame(m[0], m[2], m[1], 100 + g);
                 SearchBot bot = new SearchBot(BOT, live.record, library, executor,
-                        Runtime.getRuntime().availableProcessors(), think, HiddenInfo.DECKLIST);
+                        Runtime.getRuntime().availableProcessors(), think, HiddenInfo.DECKLIST, Integer.getInteger("playoutTurns", 2));
                 String winner = play(live, new RandomDecisionBot(HUMAN), bot, () -> {
                 });
                 if (winner != null) finished++;
@@ -244,7 +244,7 @@ public class SearchBotTest {
                     ? new LiveGame("fotr_block", old.getName(), FOTR_ARAGORN, BOT, FOTR_GANDALF, 200 + g)
                     : new LiveGame("fotr_block", old.getName(), FOTR_GANDALF, BOT, FOTR_ARAGORN, 200 + g);
             SearchBot bot = new SearchBot(BOT, live.record, library, executor,
-                    Runtime.getRuntime().availableProcessors(), think, HiddenInfo.DECKLIST);
+                    Runtime.getRuntime().availableProcessors(), think, HiddenInfo.DECKLIST, Integer.getInteger("playoutTurns", 2));
             String winner = play(live, old, bot, () -> {
             });
             if (winner != null) finished++;
@@ -254,5 +254,35 @@ public class SearchBotTest {
         }
         System.out.printf("fotr_block: search bot (%d ms/decision) won %d of %d games vs %s (%d finished), %.0f s%n",
                 think, searchWins, games, old.getName(), finished, (System.currentTimeMillis() - start) / 1000.0);
+    }
+
+    /**
+     * Benchmark, not a test: search bot playouts cut off after 2 turns and scored, against playouts to the end.
+     * mvn -pl gemp-lotr-server test -Dtest=SearchBotTest#cutOffPlayoutsVsFullPlayouts -Dbenchmark=true
+     */
+    @Test
+    public void cutOffPlayoutsVsFullPlayouts() throws Exception {
+        Assumptions.assumeTrue(Boolean.getBoolean("benchmark"), "benchmark: run by hand, see method docs");
+        long think = Long.getLong("thinkMillis", 1000);
+        int games = Integer.getInteger("games", 10);
+        int workers = Math.max(1, Runtime.getRuntime().availableProcessors() / 2); // the two bots think in turn
+        String[][] matchups = {{"fotr_block", FOTR_ARAGORN, FOTR_GANDALF}, {"war_block", BR_MOUTH, BR_SARUMAN}};
+        for (String[] m : matchups) {
+            int cutOffWins = 0, finished = 0;
+            for (int g = 0; g < games; g++) {
+                String fullName = "~full", cutName = "~cut";
+                LiveGame live = g % 2 == 0
+                        ? new LiveGame(m[0], fullName, m[1], cutName, m[2], 300 + g)
+                        : new LiveGame(m[0], fullName, m[2], cutName, m[1], 300 + g);
+                SearchBot full = new SearchBot(fullName, live.record, library, executor, workers, think, HiddenInfo.DECKLIST, 0);
+                SearchBot cut = new SearchBot(cutName, live.record, library, executor, workers, think, HiddenInfo.DECKLIST, 2);
+                String winner = play(live, full, cut, () -> {
+                });
+                if (winner != null) finished++;
+                if (cutName.equals(winner)) cutOffWins++;
+            }
+            System.out.printf("%s: cut-off playouts won %d of %d games vs full playouts (%d finished, %d ms/decision)%n",
+                    m[0], cutOffWins, games, finished, think);
+        }
     }
 }

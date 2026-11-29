@@ -42,11 +42,16 @@ public class SearchBot implements BotPlayer {
     private final int workers;
     private final long thinkMillis;
     private final HiddenInfo hiddenInfo;
+    private final int playoutTurns;
     /** Playouts that failed or diverged; they count as draws, so they weaken the bot without stopping it. */
     final java.util.concurrent.atomic.AtomicInteger failedPlayouts = new java.util.concurrent.atomic.AtomicInteger();
 
+    /**
+     * @param playoutTurns how many turns a playout runs before the position is scored ({@link PositionScore});
+     *                     0 plays every playout to the end of the game
+     */
     public SearchBot(String name, GameRecord record, LotroCardBlueprintLibrary library, ExecutorService executor,
-                     int workers, long thinkMillis, HiddenInfo hiddenInfo) {
+                     int workers, long thinkMillis, HiddenInfo hiddenInfo, int playoutTurns) {
         this.name = name;
         this.record = record;
         this.library = library;
@@ -54,6 +59,7 @@ public class SearchBot implements BotPlayer {
         this.workers = workers;
         this.thinkMillis = thinkMillis;
         this.hiddenInfo = hiddenInfo;
+        this.playoutTurns = playoutTurns;
     }
 
     @Override
@@ -122,7 +128,7 @@ public class SearchBot implements BotPlayer {
         return plays == 0 ? -1 : score / plays;
     }
 
-    /** One playout of {@code answer}: 1 if the bot wins, 0 if it loses, 0.5 if it can't tell. */
+    /** One playout of {@code answer}: 1 if the bot wins, 0 if it loses, in between for a position scored early. */
     double playout(List<GameRecord.Event> history, String answer, long seed) {
         try {
             ReplayedGame game = ReplayedGame.replay(record, history, library);
@@ -143,7 +149,10 @@ public class SearchBot implements BotPlayer {
                 random.put(player, new RandomDecisionBot(player)); // the name tells it which side it plays
             AssignmentLegality legality = new AssignmentLegality(game.getGame());
             DefaultLotroGame g = game.getGame();
+            int lastTurn = g.getGameState().getTurnNumber() + playoutTurns;
             for (int i = 0; i < MAX_PLAYOUT_DECISIONS && !g.isFinished(); i++) {
+                if (playoutTurns > 0 && g.getGameState().getTurnNumber() > lastTurn)
+                    return PositionScore.winChance(g, name);
                 String player = waitingPlayer(game);
                 if (player == null)
                     return 0.5;

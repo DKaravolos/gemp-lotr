@@ -51,6 +51,8 @@ public class BotService {
 
     public static final String GENERAL_BOT_NAME = "~bot";
 
+    /** Turns a search bot playout runs before scoring the position; see SearchBot. */
+    private static final int SEARCH_PLAYOUT_TURNS = 2;
     // Search bot settings, from gemp-lotr.properties (see the comments there).
     private final long searchThinkMillis;
     private final HiddenInfo searchHiddenInfo;
@@ -270,7 +272,8 @@ public class BotService {
 
     /** A bot for one game: it tries moves out by rebuilding that game from its record. */
     public BotPlayer createSearchBot(String botName, GameRecord record) {
-        return new SearchBot(botName, record, library, searchExecutor, searchWorkers, searchThinkMillis, searchHiddenInfo);
+        return new SearchBot(botName, record, library, searchExecutor, searchWorkers, searchThinkMillis, searchHiddenInfo,
+                SEARCH_PLAYOUT_TURNS);
     }
 
     public BotWithDeck getBotForDeck(LotroDeck deck) {
