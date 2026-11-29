@@ -230,7 +230,8 @@ public class SearchBotTest {
         Assumptions.assumeTrue(Boolean.getBoolean("benchmark"), "benchmark: run by hand, see method docs");
         Assumptions.assumeTrue(new java.io.File("bot-models").isDirectory(), "needs ./bot-models, see method docs");
         com.gempukku.lotro.db.PlayerDAO noDatabase = (com.gempukku.lotro.db.PlayerDAO) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[]{com.gempukku.lotro.db.PlayerDAO.class}, (proxy, method, args) -> null);
+                getClass().getClassLoader(), new Class<?>[]{com.gempukku.lotro.db.PlayerDAO.class},
+                (proxy, method, args) -> method.getReturnType() == boolean.class ? true : null);
         com.gempukku.lotro.bots.BotService service = new com.gempukku.lotro.bots.BotService(library, formatLibrary, noDatabase);
         BotPlayer old = service.getBotParticipant(formatLibrary.getFormat("fotr_block")).getBotPlayer();
 
