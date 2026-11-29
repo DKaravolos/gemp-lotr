@@ -3,6 +3,7 @@ package com.gempukku.lotro.logic.decisions;
 import com.alibaba.fastjson2.JSONObject;
 import com.gempukku.lotro.game.PhysicalCard;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedList;
@@ -70,6 +71,14 @@ public abstract class ArbitraryCardsSelectionDecision extends AbstractAwaitingDe
             index++;
         }
         return result;
+    }
+
+    /**
+     * The offered cards, in the order of their "temp" ids: answer "tempN" picks the card at index N.  That order can
+     * differ between two runs of the same game, so a bot that replays a game records the card, not "tempN".
+     */
+    public List<PhysicalCard> getOfferedCards() {
+        return new ArrayList<>(_physicalCards);
     }
 
     protected PhysicalCard getPhysicalCardByIndex(int index) {
