@@ -61,9 +61,13 @@ public class SearchBotTest {
         final DefaultLotroGame game;
 
         LiveGame(String format, String humanDeck, String botDeck, long seed) {
+            this(format, HUMAN, humanDeck, BOT, botDeck, seed);
+        }
+
+        LiveGame(String format, String p1, String deck1, String p2, String deck2, long seed) {
             Map<String, LotroDeck> decks = new HashMap<>();
-            decks.put(HUMAN, DeckSerialization.buildDeckFromContents("h", humanDeck, format, ""));
-            decks.put(BOT, DeckSerialization.buildDeckFromContents("b", botDeck, format, ""));
+            decks.put(p1, DeckSerialization.buildDeckFromContents("d1", deck1, format, ""));
+            decks.put(p2, DeckSerialization.buildDeckFromContents("d2", deck2, format, ""));
             record = new GameRecord(formatLibrary.getFormat(format), decks, seed);
             feedback = new RecordingUserFeedback(record);
             game = new DefaultLotroGame(record.getFormat(), record.getDecks(), feedback, library);
@@ -77,8 +81,8 @@ public class SearchBotTest {
         }
 
         String waiting() {
-            if (feedback.getAwaitingDecision(HUMAN) != null) return HUMAN;
-            if (feedback.getAwaitingDecision(BOT) != null) return BOT;
+            for (String p : record.getDecks().keySet())
+                if (feedback.getAwaitingDecision(p) != null) return p;
             return null;
         }
 
@@ -97,7 +101,7 @@ public class SearchBotTest {
         for (int i = 0; i < 5000 && !live.game.isFinished(); i++) {
             String p = live.waiting();
             if (p == null) return null;
-            BotPlayer who = p.equals(HUMAN) ? human : bot;
+            BotPlayer who = p.equals(bot.getName()) ? bot : human;
             String a = who.chooseAction(live.game.getGameState(), live.feedback.getAwaitingDecision(p), new AssignmentLegality(live.game));
             live.answer(p, a);
             afterEachAnswer.run();
@@ -213,5 +217,41 @@ public class SearchBotTest {
             System.out.printf("%s: search bot (%d ms/decision) won %d of %d games vs random (%d finished), %.0f s%n",
                     m[0], think, botWins, games, finished, (System.currentTimeMillis() - start) / 1000.0);
         }
+    }
+
+    /**
+     * Benchmark, not a test: the search bot against the FotR-starter bot it replaces, in Fellowship Block, swapping
+     * decks each game.  The old bot loads its models from ./bot-models, so run it from a directory that has them:
+     * ln -s ../bot-models gemp-lotr-server/bot-models (once), then
+     * mvn -pl gemp-lotr-server test -Dtest=SearchBotTest#searchBotVsFotrStarterBot -Dbenchmark=true
+     */
+    @Test
+    public void searchBotVsFotrStarterBot() throws Exception {
+        Assumptions.assumeTrue(Boolean.getBoolean("benchmark"), "benchmark: run by hand, see method docs");
+        Assumptions.assumeTrue(new java.io.File("bot-models").isDirectory(), "needs ./bot-models, see method docs");
+        com.gempukku.lotro.db.PlayerDAO noDatabase = (com.gempukku.lotro.db.PlayerDAO) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{com.gempukku.lotro.db.PlayerDAO.class}, (proxy, method, args) -> null);
+        com.gempukku.lotro.bots.BotService service = new com.gempukku.lotro.bots.BotService(library, formatLibrary, noDatabase);
+        BotPlayer old = service.getBotParticipant(formatLibrary.getFormat("fotr_block")).getBotPlayer();
+
+        long think = Long.getLong("thinkMillis", 1000);
+        int games = Integer.getInteger("games", 10);
+        int searchWins = 0, finished = 0;
+        long start = System.currentTimeMillis();
+        for (int g = 0; g < games; g++) {
+            LiveGame live = g % 2 == 0
+                    ? new LiveGame("fotr_block", old.getName(), FOTR_ARAGORN, BOT, FOTR_GANDALF, 200 + g)
+                    : new LiveGame("fotr_block", old.getName(), FOTR_GANDALF, BOT, FOTR_ARAGORN, 200 + g);
+            SearchBot bot = new SearchBot(BOT, live.record, library, executor,
+                    Runtime.getRuntime().availableProcessors(), think, HiddenInfo.DECKLIST);
+            String winner = play(live, old, bot, () -> {
+            });
+            if (winner != null) finished++;
+            if (BOT.equals(winner)) searchWins++;
+            System.out.printf("game %d: %s won (search bot had %s, %d failed playouts)%n", g + 1, winner,
+                    g % 2 == 0 ? "Gandalf" : "Aragorn", bot.failedPlayouts.get());
+        }
+        System.out.printf("fotr_block: search bot (%d ms/decision) won %d of %d games vs %s (%d finished), %.0f s%n",
+                think, searchWins, games, old.getName(), finished, (System.currentTimeMillis() - start) / 1000.0);
     }
 }
