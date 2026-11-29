@@ -58,6 +58,7 @@ public class LotroGameMediator {
     private final LotroDeck _botDeck;
     /** Null unless this is a bot game. */
     private final GameRecord _gameRecord;
+    private final long _botTimeoutMillis;
 
     private final ReentrantReadWriteLock _lock = new ReentrantReadWriteLock(true);
     private final ReentrantReadWriteLock.ReadLock _readLock = _lock.readLock();
@@ -137,9 +138,11 @@ public class LotroGameMediator {
         if (botName != null) {
             _lotroGame.getGameState().setRandom(new SeededGameRandom(_gameRecord.getSeed()));
             _botPlayer = botService.createSearchBot(botName, _gameRecord);
+            _botTimeoutMillis = botService.getSearchBotTimeoutMillis();
             _lotroGame.addGameStateListener(_botPlayer.getName(), new BotGameStateListener(_botPlayer, this, new AssignmentLegality(_lotroGame)));
         } else {
             _botPlayer = null;
+            _botTimeoutMillis = 0;
         }
 
         _userFeedback.setGame(_lotroGame);
@@ -402,8 +405,8 @@ public class LotroGameMediator {
                         addTimeSpentOnDecisionToUserClock(player);
                         _lotroGame.playerLost(player, "Player decision timed-out");
                     }
-                    // Bot player 5 secs time out
-                    if (player.startsWith("~") && (currentTime > decisionSent + 5 * 1000L)) {
+                    // A bot that hasn't answered in its thinking time and a margin is stuck
+                    if (player.startsWith("~") && (currentTime > decisionSent + _botTimeoutMillis)) {
                         addTimeSpentOnDecisionToUserClock(player);
                         _lotroGame.playerLost(player, "Bot got stuck on a decision");
                     }

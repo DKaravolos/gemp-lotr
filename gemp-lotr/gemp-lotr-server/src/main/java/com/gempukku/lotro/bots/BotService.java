@@ -260,6 +260,14 @@ public class BotService {
     }
 
 
+    /**
+     * How long a search bot may take over a decision before the game counts it as stuck: its thinking time, plus a
+     * margin for the playouts still running when that ends (each replays the whole game so far).
+     */
+    public long getSearchBotTimeoutMillis() {
+        return searchThinkMillis + 30_000;
+    }
+
     /** A bot for one game: it tries moves out by rebuilding that game from its record. */
     public BotPlayer createSearchBot(String botName, GameRecord record) {
         return new SearchBot(botName, record, library, searchExecutor, searchWorkers, searchThinkMillis, searchHiddenInfo);

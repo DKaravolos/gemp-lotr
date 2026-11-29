@@ -42,6 +42,8 @@ public class SearchBot implements BotPlayer {
     private final int workers;
     private final long thinkMillis;
     private final HiddenInfo hiddenInfo;
+    /** Playouts that failed or diverged; they count as draws, so they weaken the bot without stopping it. */
+    final java.util.concurrent.atomic.AtomicInteger failedPlayouts = new java.util.concurrent.atomic.AtomicInteger();
 
     public SearchBot(String name, GameRecord record, LotroCardBlueprintLibrary library, ExecutorService executor,
                      int workers, long thinkMillis, HiddenInfo hiddenInfo) {
@@ -152,9 +154,11 @@ public class SearchBot implements BotPlayer {
                 return 0.5;
             return name.equals(g.getWinnerPlayerId()) ? 1 : 0;
         } catch (ReplayedGame.DivergedException e) {
+            failedPlayouts.incrementAndGet();
             LOG.error(name + ": rebuilt game diverged from the real one: " + e.getMessage());
             return 0.5;
         } catch (DecisionResultInvalidException | RuntimeException e) {
+            failedPlayouts.incrementAndGet();
             LOG.warn(name + ": playout failed", e);
             return 0.5;
         }
@@ -173,6 +177,8 @@ public class SearchBot implements BotPlayer {
             return;
         GameState state = game.getGameState();
         for (String player : record.getDecks().keySet()) {
+            if (!hasDrawDeck(state, player))
+                continue; // pre-game: nothing dealt yet, and the deal will use the playout's fresh randomness
             if (!player.equals(name)) {
                 // The opponent's hand could be any of their unseen cards: deal it afresh, as a mulligan does.
                 List<PhysicalCard> hand = new ArrayList<>(state.getHand(player));
@@ -185,6 +191,15 @@ public class SearchBot implements BotPlayer {
             } else {
                 state.shuffleDeck(player);
             }
+        }
+    }
+
+    private static boolean hasDrawDeck(GameState state, String player) {
+        try {
+            state.getDeck(player);
+            return true;
+        } catch (NullPointerException e) {
+            return false; // GameState creates the zones once the game is set up
         }
     }
 

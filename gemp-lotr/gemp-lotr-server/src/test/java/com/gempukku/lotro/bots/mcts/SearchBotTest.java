@@ -175,6 +175,7 @@ public class SearchBotTest {
             String winner = play(live, new RandomDecisionBot(HUMAN), bot, () -> {
             });
             assertNotNull(winner, mode + ": game did not finish");
+            assertEquals(0, bot.failedPlayouts.get(), mode + ": playouts failed (see log)");
         }
     }
 
