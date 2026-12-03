@@ -1,5 +1,12 @@
 package com.gempukku.lotro.bots;
 
+import com.gempukku.lotro.bots.mcts.GameRecord;
+import com.gempukku.lotro.bots.mcts.HiddenInfo;
+import com.gempukku.lotro.bots.mcts.SearchBot;
+import com.gempukku.lotro.common.AppConfig;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import com.gempukku.lotro.bots.random.RandomLearningBot;
 import com.gempukku.lotro.bots.rl.LearningStep;
 import com.gempukku.lotro.bots.rl.ReplayBuffer;
@@ -44,6 +51,14 @@ public class BotService {
 
     public static final String GENERAL_BOT_NAME = "~bot";
 
+    /** Turns a search bot playout runs before scoring the position; see SearchBot. */
+    private static final int SEARCH_PLAYOUT_TURNS = 2;
+    // Search bot settings, from gemp-lotr.properties (see the comments there).
+    private final long searchThinkMillis;
+    private final HiddenInfo searchHiddenInfo;
+    private final int searchWorkers;
+    private final ExecutorService searchExecutor;
+
     private final LotroCardBlueprintLibrary library;
     private final LotroFormatLibrary formatLibrary;
     private final PlayerDAO playerDAO;
@@ -59,6 +74,16 @@ public class BotService {
         CardFeatures.init(library);
         this.formatLibrary = formatLibrary;
         this.playerDAO = playerDAO;
+
+        String think = AppConfig.getProperty("bot.search.thinkMillis");
+        searchThinkMillis = think == null || think.isBlank() ? 5000 : Long.parseLong(think.trim());
+        searchHiddenInfo = HiddenInfo.parse(AppConfig.getProperty("bot.search.hiddenInfo"));
+        searchWorkers = Runtime.getRuntime().availableProcessors();
+        searchExecutor = Executors.newFixedThreadPool(searchWorkers, r -> {
+            Thread t = new Thread(r, "search-bot-playout");
+            t.setDaemon(true);
+            return t;
+        });
 
         fillBotParticipantList();
 
@@ -236,6 +261,20 @@ public class BotService {
         return formatBotsMap.containsKey(format.getCode());
     }
 
+
+    /**
+     * How long a search bot may take over a decision before the game counts it as stuck: its thinking time, plus a
+     * margin for the playouts still running when that ends (each replays the whole game so far).
+     */
+    public long getSearchBotTimeoutMillis() {
+        return searchThinkMillis + 30_000;
+    }
+
+    /** A bot for one game: it tries moves out by rebuilding that game from its record. */
+    public BotPlayer createSearchBot(String botName, GameRecord record) {
+        return new SearchBot(botName, record, library, searchExecutor, searchWorkers, searchThinkMillis, searchHiddenInfo,
+                SEARCH_PLAYOUT_TURNS);
+    }
 
     public BotWithDeck getBotForDeck(LotroDeck deck) {
         // TODO something better than making starter bot play anything

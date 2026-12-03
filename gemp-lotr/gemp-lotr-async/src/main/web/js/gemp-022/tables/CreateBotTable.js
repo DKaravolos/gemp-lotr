@@ -22,7 +22,7 @@ class CreateBotTable extends TableFlow {
 		this.unlockFormatsButton = $("#bot-unlock-format").button().click(() => {
 			that.unlockFormatsButton.hide();
 			that.formatDropdown.prop("disabled", false);
-			that.mainHall.showDialog("Here There Be Dragons", "WARNING: The bots have only been trained on starters from FOTR block.  As such, they are likely to break when presented with unfamiliar mechanics, which may be as novel as threats or site manipulation, or as mundane as 'assigning allies to skirmishes'.<br/><br/>Use formats beyond Fellowship Block at your own risk, and do not be surprised if they break.", 300);
+			that.mainHall.showDialog("Here There Be Dragons", "The search bot plays any format, by trying its choices out against random play.  Pick a deck for it under Bot Deck: the random starters are Fellowship Block only.", 300);
 		});
 		this.formatDropdown = $("#bot-format");
 

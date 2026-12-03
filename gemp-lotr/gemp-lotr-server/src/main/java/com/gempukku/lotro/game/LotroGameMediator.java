@@ -1,5 +1,9 @@
 package com.gempukku.lotro.game;
 
+import com.gempukku.lotro.bots.mcts.GameRecord;
+import com.gempukku.lotro.bots.mcts.RecordingUserFeedback;
+import com.gempukku.lotro.bots.mcts.SeededGameRandom;
+
 import com.gempukku.lotro.PrivateInformationException;
 import com.gempukku.lotro.SubscriptionConflictException;
 import com.gempukku.lotro.SubscriptionExpiredException;
@@ -52,6 +56,9 @@ public class LotroGameMediator {
     private final boolean _soloGame;
     private final BotPlayer _botPlayer;
     private final LotroDeck _botDeck;
+    /** Null unless this is a bot game. */
+    private final GameRecord _gameRecord;
+    private final long _botTimeoutMillis;
 
     private final ReentrantReadWriteLock _lock = new ReentrantReadWriteLock(true);
     private final ReentrantReadWriteLock.ReadLock _readLock = _lock.readLock();
@@ -87,43 +94,55 @@ public class LotroGameMediator {
             _playersPlaying.add(participantId);
         }
 
+        // Which bot seat, and which deck it plays, comes from the BotService as before; the search bot then plays it.
+        String botName = null;
         if (_soloGame) {
             if (participants.length == 1) {
                 BotService.BotWithDeck bot = botService.getBotParticipant(lotroFormat);
-                _botPlayer = bot.getBotPlayer();
+                botName = bot.getBotPlayer().getName();
                 _botDeck = bot.getLotroDeck();
-                _playerDecks.put(_botPlayer.getName(), _botDeck);
-                _playerClocks.put(_botPlayer.getName(), 0);
-                _playersPlaying.add(_botPlayer.getName());
+                _playerDecks.put(botName, _botDeck);
+                _playerClocks.put(botName, 0);
+                _playersPlaying.add(botName);
             } else {
-                BotPlayer tmpBot = null;
                 LotroDeck tmpDeck = null;
                 for (LotroGameParticipant participant : participants) {
                     String participantId = participant.getPlayerId();
                     var deck = participant.getDeck();
                     if (participantId.equals(BotService.GENERAL_BOT_NAME)) {
-                        BotService.BotWithDeck bot = botService.getBotForDeck(deck);
-                        tmpBot = bot.getBotPlayer();
-                        tmpDeck = bot.getLotroDeck();
+                        botName = BotService.GENERAL_BOT_NAME;
+                        tmpDeck = deck;
                     }
                 }
-                _botPlayer = tmpBot;
                 _botDeck = tmpDeck;
             }
         } else {
-            _botPlayer = null;
             _botDeck = null;
         }
 
-        _userFeedback = new DefaultUserFeedback();
-        _lotroGame = new DefaultLotroGame(lotroFormat, _playerDecks, _userFeedback, library, _timeSettings.toString(),
-                _allowSpectators, tournamentName, extraInfo);
+        // A bot game is recorded and seeded, so that the search bot can rebuild it to try moves out.
+        if (botName != null) {
+            long seed = new Random().nextLong();
+            _gameRecord = new GameRecord(lotroFormat, _playerDecks, seed);
+            _userFeedback = new RecordingUserFeedback(_gameRecord);
+        } else {
+            _gameRecord = null;
+            _userFeedback = new DefaultUserFeedback();
+        }
+        _lotroGame = new DefaultLotroGame(lotroFormat, _gameRecord != null ? _gameRecord.getDecks() : _playerDecks,
+                _userFeedback, library, _timeSettings.toString(), _allowSpectators, tournamentName, extraInfo);
         if (packOpener != null) {
             _lotroGame.setPackOpener(packOpener);
         }
 
-        if (_botPlayer != null) {
+        if (botName != null) {
+            _lotroGame.getGameState().setRandom(new SeededGameRandom(_gameRecord.getSeed()));
+            _botPlayer = botService.createSearchBot(botName, _gameRecord);
+            _botTimeoutMillis = botService.getSearchBotTimeoutMillis();
             _lotroGame.addGameStateListener(_botPlayer.getName(), new BotGameStateListener(_botPlayer, this, new AssignmentLegality(_lotroGame)));
+        } else {
+            _botPlayer = null;
+            _botTimeoutMillis = 0;
         }
 
         _userFeedback.setGame(_lotroGame);
@@ -153,6 +172,8 @@ public class LotroGameMediator {
 
     public void setPlayerAutoPassSettings(String playerId, Set<Phase> phases) {
         if (_playersPlaying.contains(playerId)) {
+            if (_gameRecord != null && phases != null)
+                _gameRecord.add(new GameRecord.AutoPass(playerId, Set.copyOf(phases)));
             _lotroGame.setPlayerAutoPassSettings(playerId, phases);
         }
     }
@@ -384,8 +405,8 @@ public class LotroGameMediator {
                         addTimeSpentOnDecisionToUserClock(player);
                         _lotroGame.playerLost(player, "Player decision timed-out");
                     }
-                    // Bot player 5 secs time out
-                    if (player.startsWith("~") && (currentTime > decisionSent + 5 * 1000L)) {
+                    // A bot that hasn't answered in its thinking time and a margin is stuck
+                    if (player.startsWith("~") && (currentTime > decisionSent + _botTimeoutMillis)) {
                         addTimeSpentOnDecisionToUserClock(player);
                         _lotroGame.playerLost(player, "Bot got stuck on a decision");
                     }
